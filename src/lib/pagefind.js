@@ -12,7 +12,7 @@
  */
 import { url } from './url'
 import { SEPARATEUR_PAGES } from './tranches'
-import { correspondAuTerme, termesRequete } from './normalisation.js'
+import { QUALITE, qualiteCorrespondance, longueurCommune, termesRequete } from './normalisation.js'
 
 let worker = null
 let prochainId = 0
@@ -55,101 +55,152 @@ function abandonnerSauf(requete) {
  * Recherche Pagefind, sans ses correspondances de repli (vérifiées dans le worker).
  * Retourne { total, filters, donnees } : nombre de pages trouvées, comptes par
  * filtre, et les `nbDonnees` premiers fragments (content, locations, meta…).
+ * `cle` : les recherches de même clé ne s'interrompent pas entre elles (par
+ * défaut la requête ; la variante exacte d'une requête prend la clé de celle-ci).
  */
-export function rechercher(requete, options = {}, nbDonnees = 0) {
+export function rechercher(requete, options = {}, nbDonnees = 0, cle = requete) {
   return new Promise((resoudre, rejeter) => {
-    const attente = { requete, resoudre, rejeter }
+    const attente = { requete: cle, resoudre, rejeter }
     attente.relancer = () => {
       if (!worker) demarrerWorker()
       const id = prochainId++
       enCours.set(id, attente)
       worker.postMessage({ id, base: url('').replace(/\/+$/, ''), requete, options, nbDonnees })
     }
-    if (worker) abandonnerSauf(requete)
+    if (worker) abandonnerSauf(cle)
     attente.relancer()
   })
 }
 
+// Poids d'un mot marqué selon la qualité de la correspondance, pour placer la fenêtre de l'extrait
+const POIDS = { [QUALITE.EXACT]: 4, [QUALITE.PREFIXE]: 2, [QUALITE.PROCHE]: 1 }
+
 /**
  * Extraits affichables d'un résultat Pagefind (une tranche de pages) : un par page
  * qui contient la requête, dans l'ordre des pages. Chacun est la fenêtre de
- * `taille` mots qui contient le plus d'occurrences, mots trouvés marqués.
+ * `taille` mots qui contient les meilleures occurrences, où seule la partie
+ * trouvée de chaque mot est marquée (« honneur » dans « d'honneur, », « loup »
+ * dans « loups »).
  *
  * Pagefind renvoie les positions dans `content` (texte normalisé de toute la
  * tranche). On les ramène page par page aux mots du texte original (meta.texte)
  * en refaisant le découpage de l'indexation : chaque mot original donne zéro
  * (mot vide), un ou plusieurs mots indexés.
- * `motsIndexes` : fonction de creerNormaliseur(), la même qu'à l'indexation.
+ * `normaliseur` : résultat de creerNormaliseur(), le même qu'à l'indexation.
  *
- * Pagefind exige tous les termes de la requête dans un même enregistrement, donc
- * dans la même tranche : seules sont gardées les pages qui contiennent chacun
- * des termes de `requete` (requête normalisée).
+ * Les positions dont le mot ne correspond à aucun terme (qualiteCorrespondance)
+ * sont ignorées. Pagefind exige tous les termes de la requête dans un même
+ * enregistrement, donc dans la même tranche : seules sont gardées les pages qui
+ * contiennent chacun des termes de `requete` (requête normalisée), ou l'un d'eux
+ * si `tousLesTermes` est faux.
  *
- * Retourne [{ page, n, occurrences, segments, coupeAvant, coupeApres }].
+ * Retourne [{ page, n, occurrences, segments, coupeAvant, coupeApres,
+ *             phrase, qualiteMin, qualiteSomme }] : phrase vaut 1 si les termes
+ * se suivent quelque part dans la page, mots exacts (voir comparerPertinence).
  */
-export function extraitsParPage(donnees, requete, motsIndexes, taille = 32, tousLesTermes = true) {
+export function extraitsParPage(donnees, requete, normaliseur, taille = 32, tousLesTermes = true) {
+  const { motsIndexes, motsIndexesAvecPlages } = normaliseur
   const textes = donnees.meta.texte.split(SEPARATEUR_PAGES)
   const numeros = donnees.meta.n.split(SEPARATEUR_PAGES)
   const debutTranche = Number(donnees.meta.debut)
+  const termes = termesRequete(requete)
 
-  // Position dans `content` → [page dans la tranche, mot dans la page]
+  // Position dans `content` → [page dans la tranche, mot dans la page, mot indexé dans ce mot]
   const pagesMots = textes.map(t => t.split(' '))
   const contenu = donnees.content.split(' ')
   const versMot = []
-  pagesMots.forEach((mots, p) => mots.forEach((mot, i) => { for (const _ of motsIndexes(mot)) versMot.push([p, i]) }))
+  pagesMots.forEach((mots, p) => mots.forEach((mot, i) => {
+    motsIndexes(mot).forEach((_, k) => versMot.push([p, i, k]))
+  }))
   if (versMot.length !== donnees.word_count) {
     console.warn(`[recherche] découpage différent de l'index (${versMot.length} ≠ ${donnees.word_count})`, donnees.url)
   }
 
-  const marquesParPage = new Map()   // page → mots marqués (index dans la page)
-  const trouvesParPage = new Map()   // page → mots indexés trouvés (normalisés)
-  for (const pos of donnees.locations) {
-    const cible = versMot[pos]
-    if (!cible) continue
-    if (!marquesParPage.has(cible[0])) { marquesParPage.set(cible[0], new Set()); trouvesParPage.set(cible[0], []) }
-    marquesParPage.get(cible[0]).add(cible[1])
-    trouvesParPage.get(cible[0]).push(contenu[pos] ?? '')
+  // Meilleur terme pour le mot indexé d'une position : { t (indice du terme), qualite, longueur }
+  const correspondance = pos => {
+    const mot = contenu[pos] ?? ''
+    let meilleur = null
+    termes.forEach((terme, t) => {
+      const qualite = qualiteCorrespondance(terme, mot)
+      if (qualite && (!meilleur || qualite > meilleur.qualite)) meilleur = { t, qualite, longueur: longueurCommune(terme, mot) }
+    })
+    return meilleur
   }
 
-  const termes = termesRequete(requete)
-  const pagesRetenues = [...marquesParPage.keys()]
-    .filter(p => (tousLesTermes ? termes.every : termes.some)
-      .call(termes, t => trouvesParPage.get(p).some(m => correspondAuTerme(t, m))))
+  const parPage = new Map()   // page → { marques: Map(mot → [{ k, longueur, qualite }]), qualites: [par terme], phrase }
+  for (const pos of donnees.locations) {
+    const cible = versMot[pos]
+    const c = cible && correspondance(pos)
+    if (!c) continue
+    const [p, i, k] = cible
+    if (!parPage.has(p)) parPage.set(p, { marques: new Map(), qualites: termes.map(() => 0), phrase: 0 })
+    const page = parPage.get(p)
+    if (!page.marques.has(i)) page.marques.set(i, [])
+    page.marques.get(i).push({ k, longueur: c.longueur, qualite: c.qualite })
+    page.qualites[c.t] = Math.max(page.qualites[c.t], c.qualite)
+    // Phrase exacte : les termes suivants occupent les positions suivantes, dans la même page
+    if (termes.length > 1 && c.t === 0 && c.qualite === QUALITE.EXACT
+      && termes.every((terme, j) => contenu[pos + j] === terme && versMot[pos + j]?.[0] === p)) page.phrase = 1
+  }
+
+  const pagesRetenues = [...parPage.keys()]
+    .filter(p => (tousLesTermes ? parPage.get(p).qualites.every(q => q > 0) : true))
     .sort((a, b) => a - b)
 
   return pagesRetenues.map(p => {
     const mots = pagesMots[p]
-    const marquesSet = marquesParPage.get(p)
-    const marques = [...marquesSet].sort((a, b) => a - b)
+    const { marques, qualites, phrase } = parPage.get(p)
+    const indices = [...marques.keys()].sort((a, b) => a - b)
+    const poids = i => Math.max(...marques.get(i).map(m => POIDS[m.qualite]))
 
-    // Début de fenêtre : celui qui couvre le plus de mots marqués
+    // Début de fenêtre : celui qui couvre le plus de poids (mots exacts d'abord)
     let debut = 0
     let meilleur = -1
-    for (const m of marques) {
+    for (const m of indices) {
       const d = Math.max(0, m - Math.floor(taille / 4))
-      const n = marques.filter(x => x >= d && x < d + taille).length
+      const n = indices.filter(x => x >= d && x < d + taille).reduce((s, x) => s + poids(x), 0)
       if (n > meilleur) { meilleur = n; debut = d }
     }
     const fin = Math.min(mots.length, debut + taille)
 
     const segments = []
     const ajouter = (texte, marque) => {
+      if (!texte) return
       const dernier = segments.at(-1)
       if (dernier && dernier.marque === marque) dernier.texte += texte
       else segments.push({ texte, marque })
     }
     for (let i = debut; i < fin; i++) {
       if (i > debut) ajouter(' ', false)   // les espaces restent hors des <mark>
-      ajouter(mots[i], marquesSet.has(i))
+      const mot = mots[i]
+      if (!marques.has(i)) { ajouter(mot, false); continue }
+      // Plages marquées dans le mot original, fusionnées
+      const decoupage = motsIndexesAvecPlages(mot)
+      const plages = marques.get(i)
+        .map(m => decoupage[m.k]?.plage(0, m.longueur))
+        .filter(Boolean)
+        .sort((a, b) => a[0] - b[0])
+      let curseur = 0
+      for (const [a, b] of plages) {
+        if (b <= curseur) continue
+        ajouter(mot.slice(curseur, Math.max(a, curseur)), false)
+        ajouter(mot.slice(Math.max(a, curseur), b), true)
+        curseur = b
+      }
+      ajouter(mot.slice(curseur), false)
     }
 
+    const presents = qualites.filter(q => q > 0)
     return {
       page: debutTranche + p,
       n: numeros[p],
-      occurrences: marques.length,
+      occurrences: indices.length,
       segments,
       coupeAvant: debut > 0,
       coupeApres: fin < mots.length,
+      phrase,
+      qualiteMin: presents.length === qualites.length ? Math.min(...qualites) : 0,
+      qualiteSomme: presents.reduce((s, q) => s + q, 0),
     }
   })
 }

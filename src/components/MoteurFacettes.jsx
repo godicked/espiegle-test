@@ -9,7 +9,7 @@
  * la même normalisation (src/lib/normalisation.js + data/equivalences.tsv).
  */
 import { useState, useMemo, useEffect } from 'react'
-import { creerNormaliseur } from '../lib/normalisation'
+import { creerNormaliseur, requeteExacte, termesRequete } from '../lib/normalisation'
 import { url } from '../lib/url'
 import { rechercher } from '../lib/pagefind'
 import { telechargerResultats } from '../lib/exportCsv'
@@ -31,10 +31,13 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
   const [recherche, setRecherche] = useState('')
   const [requete, setRequete] = useState('')   // normalisée, après la pause de frappe
   const [filtres, setFiltres] = useState({})
-  const [pleinTexte, setPleinTexte] = useState({ requete: '', comptes: {}, erreur: false })
+  // comptes : tranches trouvées par livre ; exacts : mêmes comptes pour les variantes
+  // exactes de la requête (voir l'effet de recherche plein texte)
+  const [pleinTexte, setPleinTexte] = useState({ requete: '', comptes: {}, exacts: null, erreur: false })
   const [nbAffiches, setNbAffiches] = useState(PAR_TRANCHE)
 
-  const { motsNormalises, motsIndexes, normaliserRequete, motsIgnores } = useMemo(() => creerNormaliseur(equivalences), [equivalences])
+  const normaliseur = useMemo(() => creerNormaliseur(equivalences), [equivalences])
+  const { motsNormalises, normaliserRequete, motsIgnores } = normaliseur
 
   useEffect(() => {
     fetch(url('/recherche-donnees.json'))
@@ -71,34 +74,79 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
   ), [livres, colonnesMeta, filtres])
 
   // Nombre de tranches de pages trouvées par livre (un enregistrement Pagefind par
-  // tranche, voir indexRecherche.ts), parmi les livres retenus par les facettes
+  // tranche, voir indexRecherche.ts), parmi les livres retenus par les facettes.
+  // Pagefind élargit chaque terme à tous les mots qui le prolongent, et ses comptes
+  // par livre ne distinguent pas exact et approché : pour trier les livres par
+  // exactitude, on compte aussi les tranches de la phrase exacte (plusieurs termes)
+  // et de chaque terme exact (un terme entre guillemets ne trouve que ce mot).
+  // Ces recherches réutilisent les morceaux d'index déjà chargés (pas de réseau)
+  // et ne portent que sur les livres trouvés par la première.
   useEffect(() => {
     if (!requete || livresFiltres.length === 0) return
     let annule = false
+    const termes = termesRequete(requete)
+    const comptes = r => r.filters.livre ?? {}
+    const compterExacts = async trouves => {
+      const ids = Object.keys(trouves).filter(id => trouves[id] > 0)
+      if (ids.length === 0) return { phrase: null, parTerme: [] }
+      const options = { filters: { livre: { any: ids } } }
+      const exacte = q => rechercher(requeteExacte(q), options, 0, requete).then(comptes)
+      const [phrase, ...parTerme] = await Promise.all([termes.length > 1 ? exacte(requete) : null, ...termes.map(exacte)])
+      return { phrase, parTerme }
+    }
     rechercher(requete, { filters: { livre: { any: livresFiltres.map(l => l.id) } } })
-      .then(r => { if (!annule) setPleinTexte({ requete, comptes: r.filters.livre ?? {}, erreur: false }) })
+      .then(async large => {
+        const trouves = comptes(large)
+        const exacts = await compterExacts(trouves)
+        if (!annule) setPleinTexte({ requete, comptes: trouves, exacts, erreur: false })
+      })
       .catch(e => {
         if (annule || e.name === 'AbortError') return
         console.error('[recherche]', e)
-        setPleinTexte({ requete, comptes: {}, erreur: true })
+        setPleinTexte({ requete, comptes: {}, exacts: null, erreur: true })
       })
     return () => { annule = true }
   }, [requete, livresFiltres])
 
   const enCours = requete !== '' && livresFiltres.length > 0 && pleinTexte.requete !== requete
 
+  /**
+   * Tri par pertinence :
+   *   1. termes dans le titre, le sous-titre ou l'auteur : mots exacts, puis début de mot ;
+   *   2. tranches où la phrase exacte apparaît (requête de plusieurs termes) ;
+   *   3. nombre de termes trouvés exactement dans la transcription ;
+   *   4. tranches contenant les termes exacts ;
+   *   5. tranches trouvées (mots prolongés ou approchés compris).
+   */
   const resultats = useMemo(() => {
     if (!requete) return livresFiltres.map(l => ({ ...l, _nbTranches: 0 }))
-    const termes = requete.replaceAll('"', ' ').split(/\s+/).filter(Boolean)
-    const comptes = pleinTexte.requete === requete ? pleinTexte.comptes : {}
+    const termes = termesRequete(requete)
+    const aJour = pleinTexte.requete === requete
+    const comptes = aJour ? pleinTexte.comptes : {}
+    const exacts = aJour ? pleinTexte.exacts : null
     return livresFiltres
       .map(l => {
         const mots = motsMeta.get(l.id)
-        const dansMeta = termes.every(t => mots.some(m => m.startsWith(t)))
-        return { ...l, _dansMeta: dansMeta, _nbTranches: comptes[l.id] ?? 0 }
+        const meta = termes.every(t => mots.includes(t)) ? 2 : termes.every(t => mots.some(m => m.startsWith(t))) ? 1 : 0
+        const parTerme = exacts?.parTerme.map(c => c[l.id] ?? 0) ?? []
+        const nbTranches = comptes[l.id] ?? 0
+        return {
+          ...l,
+          _dansMeta: meta > 0,
+          _meta: meta,
+          _nbTranches: nbTranches,
+          _nbPhrase: exacts?.phrase?.[l.id] ?? 0,
+          _nbTermesExacts: parTerme.filter(n => n > 0).length,
+          // Estimation : chaque terme exact est compté à part, pas forcément dans les mêmes tranches
+          _nbTranchesExactes: parTerme.length ? Math.min(nbTranches, ...parTerme) : 0,
+        }
       })
       .filter(l => l._dansMeta || l._nbTranches > 0)
-      .sort((a, b) => (b._dansMeta - a._dansMeta) || (b._nbTranches - a._nbTranches))
+      .sort((a, b) => (b._meta - a._meta)
+        || (b._nbPhrase - a._nbPhrase)
+        || (b._nbTermesExacts - a._nbTermesExacts)
+        || (b._nbTranchesExactes - a._nbTranchesExactes)
+        || (b._nbTranches - a._nbTranches))
   }, [requete, livresFiltres, motsMeta, pleinTexte])
 
   const ignores = useMemo(() => motsIgnores(recherche), [recherche, motsIgnores])
@@ -183,7 +231,7 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
                   colonnesMeta={colonnesMeta}
                   filtresActifs={filtres}
                   requete={requete}
-                  motsIndexes={motsIndexes}
+                  normaliseur={normaliseur}
                 />
               ))}
               {resultats.length > nbAffiches && (

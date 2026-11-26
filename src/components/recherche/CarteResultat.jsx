@@ -18,7 +18,7 @@ function estFiltreActif(meta, livre, filtres) {
  * contiennent la requête (0 sans requête ou si seules les métadonnées correspondent).
  * Le nombre de pages est connu une fois les extraits chargés (ExtraitsLivre).
  */
-export default function CarteResultat({ livre, colonnesMeta, filtresActifs, requete, motsIndexes }) {
+export default function CarteResultat({ livre, colonnesMeta, filtresActifs, requete, normaliseur }) {
   const auteurs = Array.isArray(livre.auteur) ? livre.auteur.join(', ') : livre.auteur
   const RESERVEES = new Set(['id', 'titre', 'sous_titre', 'auteur', 'manifeste_url'])
   const metaSupp = colonnesMeta.filter(m => !RESERVEES.has(m.key))
@@ -60,7 +60,7 @@ export default function CarteResultat({ livre, colonnesMeta, filtresActifs, requ
           )}
         </div>
         {nbTranches > 0 && (
-          <ExtraitsLivre livreId={livre.id} slug={livre.slug} requete={requete} motsIndexes={motsIndexes}
+          <ExtraitsLivre livreId={livre.id} slug={livre.slug} requete={requete} normaliseur={normaliseur}
             nbTranches={nbTranches} onPages={setPages} />
         )}
       </div>

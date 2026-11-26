@@ -126,8 +126,70 @@ export function creerNormaliseur({ caracteres = {}, sequences = {} } = {}) {
     requete.split(/[^\p{L}\p{N}&]+/u).filter(m => m && motsNormalises(m).some(n => vides.has(n)))
   )]
 
-  return { normaliserTexte, motsNormalises, motsIndexes, normaliserRequete, motsIgnores }
+  /**
+   * Comme motsIndexes(mot), pour un mot du texte original (sans espace), avec de
+   * quoi retrouver d'où vient chaque mot indexé : plage(a, b) donne la plage
+   * [début, fin[ du mot original qui produit les caractères a à b du mot indexé.
+   * Sert à ne surligner que la partie trouvée (« honneur » dans « d'honneur, »).
+   *
+   * La normalisation d'un préfixe du mot est un préfixe de sa normalisation (les
+   * règles ne regardent que vers la gauche) : la longueur normalisée de chaque
+   * préfixe donne la correspondance entre positions.
+   */
+  const motsIndexesAvecPlages = mot => {
+    const longueurs = [0]
+    for (let i = 1; i <= mot.length; i++) longueurs.push(normaliserTexte(mot.slice(0, i)).length)
+    const versDebut = s => { let i = 0; while (i < mot.length && longueurs[i + 1] <= s) i++; return i }
+    const versFin = e => {
+      let i = 0
+      while (i < mot.length && longueurs[i] < e) i++
+      while (i < mot.length && /\p{M}/u.test(mot[i])) i++   // garder les diacritiques combinants
+      return i
+    }
+    return [...normaliserTexte(mot).matchAll(/[\p{L}\p{N}]+/gu)]
+      .filter(m => estIndexe(m[0]))
+      .map(m => ({ mot: m[0], plage: (a, b) => [versDebut(m.index + a), versFin(m.index + b)] }))
+  }
+
+  return { normaliserTexte, motsNormalises, motsIndexes, motsIndexesAvecPlages, normaliserRequete, motsIgnores }
 }
+
+/**
+ * Qualité de la correspondance entre un terme cherché et un mot trouvé (normalisés) :
+ *   EXACT    le mot est le terme ;
+ *   PREFIXE  le mot commence par le terme (élargissement de Pagefind : « loup » → « loups ») ;
+ *   PROCHE   début commun suffisant (correspondAuTerme : « heureuse » → « heureux ») ;
+ *   0        pas une correspondance (bruit de Pagefind).
+ */
+export const QUALITE = { EXACT: 3, PREFIXE: 2, PROCHE: 1 }
+
+export function qualiteCorrespondance(terme, mot) {
+  if (mot === terme) return QUALITE.EXACT
+  if (mot.startsWith(terme)) return QUALITE.PREFIXE
+  return correspondAuTerme(terme, mot) ? QUALITE.PROCHE : 0
+}
+
+/** Longueur de la partie du mot qui correspond au terme (début commun). */
+export function longueurCommune(terme, mot) {
+  let i = 0
+  while (i < terme.length && terme[i] === mot[i]) i++
+  return i
+}
+
+/**
+ * Variante exacte d'une requête normalisée, pour Pagefind : un terme entre
+ * guillemets ne trouve que ce mot (pas d'élargissement par préfixe), plusieurs
+ * termes entre guillemets que la phrase exacte.
+ */
+export const requeteExacte = requete => `"${termesRequete(requete).join(' ')}"`
+
+/**
+ * Ordre de pertinence de deux passages (extraitsParPage) : phrase exacte, puis
+ * plus mauvaise correspondance des termes (tous exacts avant un seul approché),
+ * puis somme des qualités. Négatif si `a` est plus pertinent.
+ */
+export const comparerPertinence = (a, b) =>
+  (b.phrase - a.phrase) || (b.qualiteMin - a.qualiteMin) || (b.qualiteSomme - a.qualiteSomme)
 
 /**
  * Un mot trouvé par Pagefind correspond-il vraiment au terme cherché (tous deux
@@ -137,9 +199,7 @@ export function creerNormaliseur({ caracteres = {}, sequences = {} } = {}) {
  * terme en commun, et 3 au minimum.
  */
 export function correspondAuTerme(terme, mot) {
-  let i = 0
-  while (i < terme.length && terme[i] === mot[i]) i++
-  return i >= Math.min(terme.length, Math.max(3, Math.ceil(terme.length * 0.6)))
+  return longueurCommune(terme, mot) >= Math.min(terme.length, Math.max(3, Math.ceil(terme.length * 0.6)))
 }
 
 /**

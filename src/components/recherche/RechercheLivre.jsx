@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { creerNormaliseur } from '../../lib/normalisation'
+import { creerNormaliseur, comparerPertinence } from '../../lib/normalisation'
 import { rechercher, extraitsParPage } from '../../lib/pagefind'
 import ExtraitTranscription from './ExtraitTranscription.jsx'
 import { messageMotsIgnores } from './motsIgnores'
@@ -22,7 +22,8 @@ export default function RechercheLivre({ livreId, equivalences }) {
   const [saisie, setSaisie] = useState('')
   const [etat, setEtat] = useState({ requete: '', total: 0, extraits: [], erreur: false })
 
-  const { motsIndexes, normaliserRequete, motsIgnores } = useMemo(() => creerNormaliseur(equivalences), [equivalences])
+  const normaliseur = useMemo(() => creerNormaliseur(equivalences), [equivalences])
+  const { normaliserRequete, motsIgnores } = normaliseur
   const requete = normaliserRequete(saisie)
 
   useEffect(() => {
@@ -30,9 +31,11 @@ export default function RechercheLivre({ livreId, equivalences }) {
     let annule = false
     const t = setTimeout(async () => {
       try {
-        // Tranches dans l'ordre de pertinence de Pagefind, pages dans l'ordre du livre
+        // Pages les plus pertinentes d'abord (phrase exacte, mots exacts, puis
+        // prolongés ou approchés : comparerPertinence), à égalité dans l'ordre du livre
         const { donnees } = await rechercher(requete, { filters: { livre: livreId } }, MAX_TRANCHES)
-        const pages = donnees.flatMap(d => extraitsParPage(d, requete, motsIndexes))
+        const pages = donnees.flatMap(d => extraitsParPage(d, requete, normaliseur))
+          .sort((a, b) => comparerPertinence(a, b) || (a.page - b.page))
         if (!annule) setEtat({ requete, total: pages.length, extraits: pages.slice(0, MAX_EXTRAITS), erreur: false })
       } catch (e) {
         if (annule || e.name === 'AbortError') return
@@ -41,7 +44,7 @@ export default function RechercheLivre({ livreId, equivalences }) {
       }
     }, 250)
     return () => { annule = true; clearTimeout(t) }
-  }, [requete, livreId, motsIndexes])
+  }, [requete, livreId, normaliseur])
 
   const allerALaPage = (index) => {
     window.dispatchEvent(new CustomEvent('transcription:goto', { detail: { index } }))

@@ -128,4 +128,8 @@ export default defineConfig({
   base: urlPages ? (urlPages.pathname.replace(/\/+$/, '') || '/') : '/Projo',
   integrations: [react(), manifestes(), membres(), rechercheIndex()],
   output: 'static',
+  // Le serveur de dev ne surveille ni l'index Pagefind de dev (.astro/pagefind,
+  // des milliers de fichiers écrits au démarrage) ni dist/ (build lancé en parallèle) :
+  // chaque fichier déclenchait un recalcul des routes, jusqu'à l'erreur EMFILE.
+  vite: { server: { watch: { ignored: ['**/.astro/pagefind/**', '**/dist/**'] } } },
 })

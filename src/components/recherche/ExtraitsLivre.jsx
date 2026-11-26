@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { rechercher, extraitsParPage } from '../../lib/pagefind'
+import { comparerPertinence } from '../../lib/normalisation'
 import { url } from '../../lib/url'
 import ExtraitTranscription from './ExtraitTranscription.jsx'
 
@@ -9,13 +10,16 @@ const TRANCHES_PAR_CARTE = 3
 /**
  * Meilleurs passages d'un livre pour la requête, chargés à l'affichage de la
  * carte : seuls les fragments des tranches les plus pertinentes sont téléchargés.
+ * Le classement de Pagefind favorise les mots exacts (CLASSEMENT dans
+ * pagefind.worker.js) ; les passages sont ensuite triés par pertinence
+ * (comparerPertinence), à pertinence égale par nombre d'occurrences.
  * Chaque passage ouvre la page correspondante du livre (#page-<index>).
  * onPages({ nb, exact }) : pages trouvées dans les tranches chargées ; exact si
  * toutes les tranches trouvées du livre (nbTranches) l'ont été ; partiel si aucune
  * page ne réunit tous les termes : on montre alors des pages qui en contiennent
  * une partie, plutôt qu'une carte vide.
  */
-export default function ExtraitsLivre({ livreId, slug, requete, motsIndexes, nbTranches, onPages, max = 3 }) {
+export default function ExtraitsLivre({ livreId, slug, requete, normaliseur, nbTranches, onPages, max = 3 }) {
   const [extraits, setExtraits] = useState(null)
 
   useEffect(() => {
@@ -24,16 +28,19 @@ export default function ExtraitsLivre({ livreId, slug, requete, motsIndexes, nbT
     rechercher(requete, { filters: { livre: livreId } }, TRANCHES_PAR_CARTE)
       .then(({ donnees }) => {
         if (annule) return
-        let pages = donnees.flatMap(d => extraitsParPage(d, requete, motsIndexes))
-        const partiel = pages.length === 0
-        if (partiel) pages = donnees.flatMap(d => extraitsParPage(d, requete, motsIndexes, 32, false))
+        // Toutes les pages qui ont au moins un terme ; complètes : qualiteMin > 0 (tous les termes)
+        const toutes = donnees.flatMap(d => extraitsParPage(d, requete, normaliseur, 32, false))
+        const completes = toutes.filter(e => e.qualiteMin > 0)
+        const partiel = completes.length === 0
+        const pages = partiel ? toutes : completes
         onPages?.({ nb: partiel ? 0 : pages.length, exact: donnees.length >= nbTranches, partiel })
-        // Pages les plus riches en occurrences d'abord (tri stable : ordre de pertinence)
-        setExtraits(pages.toSorted((a, b) => b.occurrences - a.occurrences).slice(0, max))
+        setExtraits(pages
+          .toSorted((a, b) => comparerPertinence(a, b) || (b.occurrences - a.occurrences) || (a.page - b.page))
+          .slice(0, max))
       })
       .catch(() => { if (!annule) setExtraits([]) })
     return () => { annule = true }
-  }, [livreId, requete, motsIndexes, nbTranches, onPages, max])
+  }, [livreId, requete, normaliseur, nbTranches, onPages, max])
 
   if (extraits === null) return <p className="extraits-chargement">Chargement des passages…</p>
   if (extraits.length === 0) return null

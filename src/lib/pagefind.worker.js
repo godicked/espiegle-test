@@ -17,10 +17,18 @@ globalThis.window = undefined
 
 let chargement = null
 
+/**
+ * Classement : par défaut Pagefind favorise peu les mots exacts (« loup » faisait
+ * remonter « loupl », « loupz » avant « loup »). Une forte similarité de terme
+ * classe d'abord les tranches où le mot cherché apparaît tel quel : les quelques
+ * fragments chargés par carte de résultat sont alors les plus exacts.
+ */
+const CLASSEMENT = { termSimilarity: 10 }
+
 function chargerPagefind(base) {
   chargement ??= import(/* @vite-ignore */ `${base}/pagefind/pagefind.js`)
     .then(async pf => {
-      await pf.options({ baseUrl: `${base}/` })
+      await pf.options({ baseUrl: `${base}/`, ranking: CLASSEMENT })
       await pf.init()
       return pf
     })
