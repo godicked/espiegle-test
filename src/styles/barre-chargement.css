@@ -1,0 +1,20 @@
+.barre-chargement { margin: 0 0 16px; }
+.barre-chargement--compacte { margin: 10px 0 0; }
+.barre-chargement-libelle { margin: 0 0 6px; font-size: 0.8125rem; color: var(--md-on-surface-medium); }
+.barre-chargement--compacte .barre-chargement-libelle { font-size: 0.75rem; margin-bottom: 4px; }
+.barre-chargement-compte { font-variant-numeric: tabular-nums; }
+.barre-chargement-piste { position: relative; height: 4px; border-radius: 2px; background: var(--md-primary-tint); overflow: hidden; }
+.barre-chargement--compacte .barre-chargement-piste { height: 3px; }
+.barre-chargement-remplissage { height: 100%; width: 0; background: var(--md-primary); border-radius: inherit; transition: width 200ms ease-out; }
+/* Avancement inconnu : un segment qui parcourt la piste, sans valeur affichée */
+.barre-chargement-piste--indeterminee .barre-chargement-remplissage {
+  position: absolute; width: 35%; transition: none;
+  animation: barre-chargement-va-et-vient 1.4s ease-in-out infinite;
+}
+@keyframes barre-chargement-va-et-vient {
+  from { left: -35%; }
+  to { left: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .barre-chargement-piste--indeterminee .barre-chargement-remplissage { animation: none; left: 0; width: 100%; opacity: 0.5; }
+}

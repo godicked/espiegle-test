@@ -6,7 +6,9 @@
  * s'interrompt en terminant le worker (voir src/lib/pagefind.js).
  *
  * Messages reçus : { id, base, requete, options, nbDonnees }
- * Réponse : { id, total, filters, donnees } ou { id, erreur }
+ * Réponse : { id, total, filters, donnees } ou { id, erreur }, précédée, si des
+ * fragments sont demandés, de { id, progression: { faits, total } } : une fois le
+ * calcul terminé (faits = 0), puis à chaque fragment téléchargé.
  */
 import { correspondAuTerme, termesRequete, LANGUE_INDEX } from './normalisation.js'
 
@@ -51,7 +53,15 @@ self.onmessage = async ({ data: { id, base, requete, options, nbDonnees } }) => 
     const pf = await chargerPagefind(base)
     const recherche = await pf.search(requete, options)
     const n = Math.max(1, nbDonnees)
-    const donnees = await Promise.all(recherche.results.slice(0, n).map(r => r.data()))
+    const aCharger = recherche.results.slice(0, n)
+    // Avancement réel du téléchargement des fragments (le calcul, lui, ne se mesure pas)
+    const total = nbDonnees > 0 ? aCharger.length : 0
+    let faits = 0
+    if (total) self.postMessage({ id, progression: { faits, total } })
+    const donnees = await Promise.all(aCharger.map(r => r.data().then(d => {
+      if (total) self.postMessage({ id, progression: { faits: ++faits, total } })
+      return d
+    })))
     if (donnees.length && !correspondanceValide(requete, donnees[0])) {
       self.postMessage({ id, total: 0, filters: {}, donnees: [] })
       return

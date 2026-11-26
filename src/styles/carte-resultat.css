@@ -18,6 +18,5 @@
 .chip--actif strong { color: rgba(255, 255, 255, 0.75); font-weight: 400; }
 
 /* Passages trouvés (ExtraitsLivre.jsx) : chacun ouvre la page du livre */
-.extraits-chargement { margin: 10px 0 0; font-size: 0.8rem; color: var(--md-on-surface-medium); }
 .extrait-lien { display: block; text-decoration: none; color: inherit; }
 .extrait-lien:hover .extrait-transcription { background: var(--md-primary-tint); border-left-color: var(--md-primary); }

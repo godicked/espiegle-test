@@ -3,6 +3,7 @@ import { rechercher, extraitsParPage } from '../../lib/pagefind'
 import { comparerPertinence } from '../../lib/normalisation'
 import { url } from '../../lib/url'
 import ExtraitTranscription from './ExtraitTranscription.jsx'
+import BarreChargement from './BarreChargement.jsx'
 
 // Tranches de 20 pages chargées par carte (un fragment Pagefind chacune)
 const TRANCHES_PAR_CARTE = 3
@@ -21,11 +22,13 @@ const TRANCHES_PAR_CARTE = 3
  */
 export default function ExtraitsLivre({ livreId, slug, requete, normaliseur, nbTranches, onPages, max = 3 }) {
   const [extraits, setExtraits] = useState(null)
+  const [progression, setProgression] = useState(null)   // fragments téléchargés, une fois le calcul fait
 
   useEffect(() => {
     let annule = false
     setExtraits(null)
-    rechercher(requete, { filters: { livre: livreId } }, TRANCHES_PAR_CARTE)
+    setProgression(null)
+    rechercher(requete, { filters: { livre: livreId } }, TRANCHES_PAR_CARTE, requete, p => { if (!annule) setProgression(p) })
       .then(({ donnees }) => {
         if (annule) return
         // Toutes les pages qui ont au moins un terme ; complètes : qualiteMin > 0 (tous les termes)
@@ -42,7 +45,10 @@ export default function ExtraitsLivre({ livreId, slug, requete, normaliseur, nbT
     return () => { annule = true }
   }, [livreId, requete, normaliseur, nbTranches, onPages, max])
 
-  if (extraits === null) return <p className="extraits-chargement">Chargement des passages…</p>
+  if (extraits === null) {
+    return <BarreChargement compacte progression={progression}
+      libelle={progression ? 'Chargement des passages' : 'Recherche des passages…'} />
+  }
   if (extraits.length === 0) return null
 
   return (

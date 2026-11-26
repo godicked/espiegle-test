@@ -15,6 +15,7 @@ import { rechercher } from '../lib/pagefind'
 import { telechargerResultats } from '../lib/exportCsv'
 import { FacetteSelect, FacetteRange, FacetteTexte } from './recherche/Facettes.jsx'
 import CarteResultat from './recherche/CarteResultat.jsx'
+import BarreChargement from './recherche/BarreChargement.jsx'
 import { messageMotsIgnores } from './recherche/motsIgnores'
 import '../styles/moteur-facettes.css'
 
@@ -35,6 +36,9 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
   // exactes de la requête (voir l'effet de recherche plein texte)
   const [pleinTexte, setPleinTexte] = useState({ requete: '', comptes: {}, exacts: null, erreur: false })
   const [nbAffiches, setNbAffiches] = useState(PAR_TRANCHE)
+  // Étape en cours de la recherche plein texte, pour la barre d'attente :
+  // { requete, tri: null | { faits, total } } (tri : recherches exactes terminées)
+  const [etape, setEtape] = useState(null)
 
   const normaliseur = useMemo(() => creerNormaliseur(equivalences), [equivalences])
   const { motsNormalises, normaliserRequete, motsIgnores } = normaliseur
@@ -86,13 +90,22 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
     let annule = false
     const termes = termesRequete(requete)
     const comptes = r => r.filters.livre ?? {}
+    setEtape({ requete, tri: null })
     const compterExacts = async trouves => {
       const ids = Object.keys(trouves).filter(id => trouves[id] > 0)
       if (ids.length === 0) return { phrase: null, parTerme: [] }
       const options = { filters: { livre: { any: ids } } }
-      const exacte = q => rechercher(requeteExacte(q), options, 0, requete).then(comptes)
-      const [phrase, ...parTerme] = await Promise.all([termes.length > 1 ? exacte(requete) : null, ...termes.map(exacte)])
-      return { phrase, parTerme }
+      const requetes = [...(termes.length > 1 ? [requete] : []), ...termes]
+      let faits = 0
+      if (!annule) setEtape({ requete, tri: { faits, total: requetes.length } })
+      const exacte = q => rechercher(requeteExacte(q), options, 0, requete).then(r => {
+        if (!annule) setEtape({ requete, tri: { faits: ++faits, total: requetes.length } })
+        return comptes(r)
+      })
+      const resultats = await Promise.all(requetes.map(exacte))
+      return termes.length > 1
+        ? { phrase: resultats[0], parTerme: resultats.slice(1) }
+        : { phrase: null, parTerme: resultats }
     }
     rechercher(requete, { filters: { livre: { any: livresFiltres.map(l => l.id) } } })
       .then(async large => {
@@ -196,7 +209,6 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
             <p className="resultats-compteur">
               <strong>{resultats.length}</strong> résultat{resultats.length !== 1 ? 's' : ''}
               {livres && livres.length !== resultats.length && ` sur ${livres.length}`}
-              {enCours && ' · recherche dans les transcriptions…'}
               {pleinTexte.erreur && pleinTexte.requete === requete && ' · recherche dans les transcriptions indisponible'}
             </p>
             {resultats.length > 0 && (
@@ -211,11 +223,20 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
             )}
           </div>
           {ignores.length > 0 && <p className="resultats-ignores">{messageMotsIgnores(ignores)}</p>}
+          {/* Le calcul de Pagefind ne donne pas d'avancement : barre indéterminée,
+              avec le nombre de recherches exactes terminées pendant le tri */}
+          {enCours && (
+            <BarreChargement libelle={etape?.requete === requete && etape.tri
+              ? `Tri par exactitude (${etape.tri.faits}/${etape.tri.total} recherche${etape.tri.total > 1 ? 's' : ''} exacte${etape.tri.total > 1 ? 's' : ''})…`
+              : 'Recherche dans les transcriptions…'} />
+          )}
           {livres === null ? (
-            <div className="resultats-vide carte">
-              <span className="material-icons">{erreurCatalogue ? 'error_outline' : 'hourglass_empty'}</span>
-              <p>{erreurCatalogue ? 'Catalogue indisponible.' : 'Chargement du catalogue…'}</p>
-            </div>
+            erreurCatalogue ? (
+              <div className="resultats-vide carte">
+                <span className="material-icons">error_outline</span>
+                <p>Catalogue indisponible.</p>
+              </div>
+            ) : <BarreChargement libelle="Chargement du catalogue…" />
           ) : resultats.length === 0 && !enCours ? (
             <div className="resultats-vide carte">
               <span className="material-icons">search_off</span>

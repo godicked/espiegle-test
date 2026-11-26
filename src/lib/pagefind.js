@@ -23,6 +23,7 @@ function demarrerWorker() {
   worker.onmessage = ({ data }) => {
     const attente = enCours.get(data.id)
     if (!attente) return
+    if (data.progression) { attente.progression?.(data.progression); return }
     enCours.delete(data.id)
     if (data.erreur) attente.rejeter(new Error(data.erreur))
     else attente.resoudre({ total: data.total, filters: data.filters, donnees: data.donnees })
@@ -57,10 +58,12 @@ function abandonnerSauf(requete) {
  * filtre, et les `nbDonnees` premiers fragments (content, locations, meta…).
  * `cle` : les recherches de même clé ne s'interrompent pas entre elles (par
  * défaut la requête ; la variante exacte d'une requête prend la clé de celle-ci).
+ * `progression({ faits, total })` : appelée une fois le calcul terminé, puis à
+ * chaque fragment téléchargé (seulement si nbDonnees > 0).
  */
-export function rechercher(requete, options = {}, nbDonnees = 0, cle = requete) {
+export function rechercher(requete, options = {}, nbDonnees = 0, cle = requete, progression = null) {
   return new Promise((resoudre, rejeter) => {
-    const attente = { requete: cle, resoudre, rejeter }
+    const attente = { requete: cle, resoudre, rejeter, progression }
     attente.relancer = () => {
       if (!worker) demarrerWorker()
       const id = prochainId++

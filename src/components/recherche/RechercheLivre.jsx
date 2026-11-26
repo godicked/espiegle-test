@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { creerNormaliseur, comparerPertinence } from '../../lib/normalisation'
 import { rechercher, extraitsParPage } from '../../lib/pagefind'
 import ExtraitTranscription from './ExtraitTranscription.jsx'
+import BarreChargement from './BarreChargement.jsx'
 import { messageMotsIgnores } from './motsIgnores'
 import '../../styles/recherche-livre.css'
 
@@ -21,6 +22,8 @@ const MAX_TRANCHES = 100
 export default function RechercheLivre({ livreId, equivalences }) {
   const [saisie, setSaisie] = useState('')
   const [etat, setEtat] = useState({ requete: '', total: 0, extraits: [], erreur: false })
+  // Fragments téléchargés pour la requête en cours : { requete, faits, total }
+  const [progression, setProgression] = useState(null)
 
   const normaliseur = useMemo(() => creerNormaliseur(equivalences), [equivalences])
   const { normaliserRequete, motsIgnores } = normaliseur
@@ -33,7 +36,8 @@ export default function RechercheLivre({ livreId, equivalences }) {
       try {
         // Pages les plus pertinentes d'abord (phrase exacte, mots exacts, puis
         // prolongés ou approchés : comparerPertinence), à égalité dans l'ordre du livre
-        const { donnees } = await rechercher(requete, { filters: { livre: livreId } }, MAX_TRANCHES)
+        const { donnees } = await rechercher(requete, { filters: { livre: livreId } }, MAX_TRANCHES, requete,
+          p => { if (!annule) setProgression({ requete, ...p }) })
         const pages = donnees.flatMap(d => extraitsParPage(d, requete, normaliseur))
           .sort((a, b) => comparerPertinence(a, b) || (a.page - b.page))
         if (!annule) setEtat({ requete, total: pages.length, extraits: pages.slice(0, MAX_EXTRAITS), erreur: false })
@@ -80,12 +84,18 @@ export default function RechercheLivre({ livreId, equivalences }) {
 
       {requete && (
         <div className="recherche-livre-resultats carte">
-          <p className="recherche-livre-compteur">
-            {!aJour ? 'Recherche…'
-              : etat.erreur ? 'Recherche indisponible.'
-              : total === 0 ? 'Aucun passage trouvé.'
-              : <><strong>{total}</strong> page{total > 1 ? 's' : ''} trouvée{total > 1 ? 's' : ''}{total > extraits.length && ` (${extraits.length} premières)`} — cliquez pour afficher la page</>}
-          </p>
+          {aJour && (
+            <p className="recherche-livre-compteur">
+              {etat.erreur ? 'Recherche indisponible.'
+                : total === 0 ? 'Aucun passage trouvé.'
+                : <><strong>{total}</strong> page{total > 1 ? 's' : ''} trouvée{total > 1 ? 's' : ''}{total > extraits.length && ` (${extraits.length} premières)`} — cliquez pour afficher la page</>}
+            </p>
+          )}
+          {!aJour && (
+            <BarreChargement compacte
+              progression={progression?.requete === requete ? progression : null}
+              libelle={progression?.requete === requete ? 'Chargement des passages' : 'Recherche dans l’ouvrage…'} />
+          )}
           {aJour && extraits.length > 0 && (
             <ul className="recherche-livre-liste">
               {extraits.map(extrait => (
