@@ -12,7 +12,7 @@
  * pages (si demandé) : nombre de pages trouvées par livre (voir compterPages),
  * null si la table des pages est indisponible.
  */
-import { correspondAuTerme, termesRequete, LANGUE_INDEX } from './normalisation.js'
+import { correspondAuTerme, termesRequete, phrasesRequete, LANGUE_INDEX } from './normalisation.js'
 import { TRANCHES_PAGES } from './tranches'
 
 // Pagefind lit `document` et `window` à l'initialisation (langue de la page,
@@ -67,19 +67,22 @@ const hashTranche = id => id.slice(id.indexOf('_') + 1)
  * Plusieurs termes : Pagefind ne dit pas quel terme est à quelle position. On
  * cherche alors chaque terme seul, dans les livres trouvés, et une page compte si
  * chaque terme y a une position, comme pour les extraits (extraitsParPage).
- * Une phrase entre guillemets : ses positions suffisent.
+ * Phrase entre guillemets : Pagefind n'en renvoie que la première occurrence par
+ * tranche. On cherche chaque mot exact seul ("mot" : toutes ses positions) et une
+ * page compte si une occurrence de la phrase y commence (mots aux positions x, x+1…).
  */
 async function compterPages(pf, base, requete, resultats, options) {
   const table = await chargerTablePages(base)
   if (!table) return null
   const termes = termesRequete(requete)
-  const phrase = /^\s*".+"\s*$/.test(requete)
+  const phrase = /^\s*".+"\s*$/.test(requete) ? phrasesRequete(requete)[0] : null
+  const mots = phrase ?? termes
   let listes = [new Map(resultats.map(r => [r.id, r.words]))]
-  if (termes.length > 1 && !phrase) {
+  if (mots.length > 1) {
     const trouves = [...new Set(resultats.map(r => table.get(hashTranche(r.id))?.livre).filter(Boolean))]
     const optionsTermes = { ...options, filters: { ...options.filters, livre: { any: trouves } } }
-    listes = await Promise.all(termes.map(async t =>
-      new Map((await pf.search(t, optionsTermes)).results.map(r => [r.id, r.words]))))
+    listes = await Promise.all(mots.map(async t =>
+      new Map((await pf.search(phrase ? `"${t}"` : t, optionsTermes)).results.map(r => [r.id, r.words]))))
   }
   const pages = {}
   for (const { id } of resultats) {
@@ -87,9 +90,14 @@ async function compterPages(pf, base, requete, resultats, options) {
     if (!tranche) continue
     const { livre, bornes } = tranche
     const positions = listes.map(l => l.get(id) ?? [])
+    const dansPage = (x, p) => x >= bornes[p] && x < bornes[p + 1]
+    const suites = phrase && positions.map(ps => new Set(ps))
     let n = 0
     for (let p = 0; p + 1 < bornes.length; p++) {
-      if (positions.every(ps => ps.some(x => x >= bornes[p] && x < bornes[p + 1]))) n++
+      const trouvee = phrase
+        ? positions[0].some(x => dansPage(x, p) && suites.every((s, j) => s.has(x + j)))
+        : positions.every(ps => ps.some(x => dansPage(x, p)))
+      if (trouvee) n++
     }
     pages[livre] = (pages[livre] ?? 0) + n
   }

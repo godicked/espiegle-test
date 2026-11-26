@@ -216,6 +216,26 @@ export const LANGUE_INDEX = 'zz'
 export const termesRequete = requete => requete.replaceAll('"', ' ').split(/\s+/).filter(Boolean)
 
 /**
+ * Phrases exactes d'une requête normalisée : termes de chaque segment entre
+ * guillemets d'au moins deux mots. Pagefind trouve bien les tranches qui
+ * contiennent une phrase, mais ne renvoie que sa première occurrence dans chaque
+ * tranche : les autres sont cherchées à part (extraitsParPage, compterPages).
+ */
+export const phrasesRequete = requete => requete.split('"')
+  .filter((_, i) => i % 2 === 1)
+  .map(segment => segment.split(/\s+/).filter(Boolean))
+  .filter(termes => termes.length > 1)
+
+/** Positions de début de chaque occurrence de la phrase `termes` dans `mots`. */
+export function occurrencesPhrase(mots, termes) {
+  const debuts = []
+  for (let i = 0; i + termes.length <= mots.length; i++) {
+    if (termes.every((t, j) => mots[i + j] === t)) debuts.push(i)
+  }
+  return debuts
+}
+
+/**
  * Mots vides : mots-outils présents dans la plupart des pages, non indexés.
  * Une recherche sur l'un d'eux renvoyait presque toutes les pages du corpus et
  * prenait plusieurs secondes de calcul (Pagefind) ; ils alourdissaient l'index

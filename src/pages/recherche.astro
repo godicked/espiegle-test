@@ -12,16 +12,9 @@ const colonnesMeta = getColonnesMeta(livres)
 const equivalences = getEquivalences()
 ---
 <Base titre="Recherche" description="Moteur de recherche à facettes">
-  <div class="conteneur conteneur--large">
-    <div class="page-entete">
-      <h1 class="page-titre">
-        <span class="material-icons">manage_search</span>
-        Recherche
-      </h1>
-      <p class="page-description">
-        Filtrez la collection par critères ou recherchez dans les titres, les auteurs et les transcriptions.
-      </p>
-    </div>
+  <div class="conteneur conteneur--large conteneur--recherche">
+    <!-- Titre pour les lecteurs d'écran : la barre de recherche ouvre la page -->
+    <h1 class="visuellement-cache">Recherche dans la collection</h1>
 
     <MoteurFacettes
       colonnesMeta={colonnesMeta}

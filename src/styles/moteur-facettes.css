@@ -2,16 +2,16 @@
    barre de recherche, panneau de facettes, liste de résultats. */
 
 .moteur { padding: 24px 0; }
-.recherche-barre { display: flex; align-items: center; background: white; border-radius: 28px; box-shadow: 0 2px 8px rgba(0,0,0,.15); padding: 4px 6px 4px 16px; margin-bottom: 24px; gap: 8px; }
+.recherche-barre { display: flex; align-items: center; background: white; border-radius: 28px; box-shadow: 0 2px 8px rgba(0,0,0,.15); padding: 2px 6px 2px 16px; margin-bottom: 16px; gap: 8px; }
 .recherche-icone { color: #757575; }
-.recherche-input { flex: 1; border: none; outline: none; font-family: var(--font-corps); font-size: 1rem; padding: 10px 0; color: var(--md-on-surface); }
+.recherche-input { flex: 1; min-width: 0; border: none; outline: none; font-family: var(--font-corps); font-size: 1rem; padding: 8px 0; color: var(--md-on-surface); }
 .recherche-reset { background: none; border: none; cursor: pointer; color: #757575; display: flex; align-items: center; }
 .recherche-input::-webkit-search-cancel-button { display: none; }   /* bouton de réinitialisation dédié */
 .recherche-lancer { border: 1px solid var(--md-primary); background: none; color: var(--md-primary); border-radius: 20px; padding: 6px 16px; font-family: var(--font-corps); font-size: 0.875rem; cursor: pointer; white-space: nowrap; transition: background 180ms, color 180ms; }
 .recherche-lancer:hover, .recherche-lancer--modifiee { background: var(--md-primary); color: var(--md-on-primary); }
 .recherche-lancer:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
-.recherche-indice { margin: -16px 0 20px 16px; font-size: 0.8125rem; color: var(--md-on-surface-medium); }
-.moteur-corps { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
+.recherche-indice { margin: -10px 0 12px 16px; font-size: 0.8125rem; color: var(--md-on-surface-medium); }
+.moteur-corps { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 768px) { .moteur-corps { grid-template-columns: 1fr; } }
 .facettes-panneau { padding: 16px; }
 .facettes-entete { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--md-divider); }
@@ -28,13 +28,13 @@
 .facette-range-inputs input[type="range"] { width: 100%; accent-color: var(--md-primary); }
 .facette-input { width: 100%; border: 1px solid var(--md-divider); border-radius: var(--radius); padding: 8px 12px; font-family: var(--font-corps); font-size: 0.875rem; outline: none; transition: border-color var(--transition); }
 .facette-input:focus { border-color: var(--md-primary); }
-.resultats-entete { margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.resultats-entete { margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .btn-telecharger { display: flex; align-items: center; gap: 4px; background: none; border: 1px solid var(--md-divider); border-radius: 20px; padding: 5px 14px; font-size: 0.8rem; cursor: pointer; color: var(--md-on-surface-medium); transition: all 180ms; font-family: var(--font-corps); white-space: nowrap; }
 .btn-telecharger:hover { background: var(--md-primary-tint); border-color: var(--md-primary); color: var(--md-primary); }
 .btn-telecharger .material-icons { font-size: 16px !important; }
 .resultats-compteur { color: var(--md-on-surface-medium); font-size: 0.875rem; }
 .resultats-compteur strong { color: var(--md-on-surface); }
-.resultats-ignores { margin: -8px 0 16px; color: var(--md-on-surface-medium); font-size: 0.8125rem; font-style: italic; }
+.resultats-ignores { margin: -4px 0 10px; color: var(--md-on-surface-medium); font-size: 0.8125rem; font-style: italic; }
 .resultats-liste { display: flex; flex-direction: column; gap: 12px; }
 .resultats-vide { padding: 64px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 16px; color: var(--md-on-surface-medium); }
 .resultats-vide .material-icons { font-size: 48px; opacity: 0.4; }

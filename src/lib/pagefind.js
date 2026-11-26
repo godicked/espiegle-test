@@ -12,7 +12,7 @@
  */
 import { url } from './url'
 import { SEPARATEUR_PAGES } from './tranches'
-import { QUALITE, qualiteCorrespondance, longueurCommune, termesRequete } from './normalisation.js'
+import { QUALITE, qualiteCorrespondance, longueurCommune, termesRequete, phrasesRequete, occurrencesPhrase } from './normalisation.js'
 
 let worker = null
 let prochainId = 0
@@ -94,7 +94,8 @@ const POIDS = { [QUALITE.EXACT]: 4, [QUALITE.PREFIXE]: 2, [QUALITE.PROCHE]: 1 }
  * `normaliseur` : résultat de creerNormaliseur(), le même qu'à l'indexation.
  *
  * Les positions dont le mot ne correspond à aucun terme (qualiteCorrespondance)
- * sont ignorées. Pagefind exige tous les termes de la requête dans un même
+ * sont ignorées. Pour une phrase entre guillemets, Pagefind ne renvoie que la
+ * première occurrence de la tranche : toutes sont cherchées dans `content`. Pagefind exige tous les termes de la requête dans un même
  * enregistrement, donc dans la même tranche : seules sont gardées les pages qui
  * contiennent chacun des termes de `requete` (requête normalisée), ou l'un d'eux
  * si `tousLesTermes` est faux.
@@ -132,8 +133,19 @@ export function extraitsParPage(donnees, requete, normaliseur, taille = 32, tous
     return meilleur
   }
 
+  // Positions à marquer : celles de Pagefind, plus toutes les occurrences des phrases exactes
+  let positions = donnees.locations
+  const phrases = phrasesRequete(requete)
+  if (phrases.length) {
+    const toutes = new Set(positions)
+    for (const phrase of phrases) {
+      for (const debut of occurrencesPhrase(contenu, phrase)) phrase.forEach((_, j) => toutes.add(debut + j))
+    }
+    positions = [...toutes].sort((a, b) => a - b)
+  }
+
   const parPage = new Map()   // page → { marques: Map(mot → [{ k, longueur, qualite }]), qualites: [par terme], phrase }
-  for (const pos of donnees.locations) {
+  for (const pos of positions) {
     const cible = versMot[pos]
     const c = cible && correspondance(pos)
     if (!c) continue
