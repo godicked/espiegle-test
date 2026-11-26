@@ -20,3 +20,11 @@
 /* Passages trouvés (ExtraitsLivre.jsx) : chacun ouvre la page du livre */
 .extrait-lien { display: block; text-decoration: none; color: inherit; }
 .extrait-lien:hover .extrait-transcription { background: var(--md-primary-tint); border-left-color: var(--md-primary); }
+
+/* « Afficher les N pages », « Afficher plus », « Réduire » */
+.extraits-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.extraits-actions:empty { display: none; }
+.extraits-bouton { display: inline-flex; align-items: center; gap: 2px; background: none; border: 1px solid var(--md-divider); border-radius: 16px; padding: 3px 12px 3px 6px; font-family: var(--font-corps); font-size: 0.8rem; color: var(--md-primary); cursor: pointer; transition: background 180ms, border-color 180ms; }
+.extraits-bouton:hover { background: var(--md-primary-tint); border-color: var(--md-primary); }
+.extraits-bouton:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+.extraits-bouton .material-icons { font-size: 18px; }

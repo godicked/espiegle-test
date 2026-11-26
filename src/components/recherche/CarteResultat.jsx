@@ -66,7 +66,7 @@ export default function CarteResultat({ livre, colonnesMeta, filtresActifs, requ
         </div>
         {nbTranches > 0 && (
           <ExtraitsLivre livreId={livre.id} slug={livre.slug} requete={requete} normaliseur={normaliseur}
-            nbTranches={nbTranches} onPages={setPages} />
+            nbTranches={nbTranches} nbPages={livre._nbPages ?? null} onPages={setPages} />
         )}
       </div>
     </div>
