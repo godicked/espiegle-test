@@ -16,8 +16,13 @@ function estFiltreActif(meta, livre, filtres) {
 /**
  * livre._nbTranches : nombre de tranches de pages de la transcription qui
  * contiennent la requête (0 sans requête ou si seules les métadonnées correspondent).
- * Le nombre de pages est connu une fois les extraits chargés (ExtraitsLivre).
+ * livre._nbPages : nombre exact de pages qui contiennent tous les termes, compté
+ * par le worker (pagefind.worker.js) ; null si inconnu : on se rabat alors sur les
+ * pages des extraits chargés (ExtraitsLivre), un minimum.
  */
+const libellePages = n => n === 0 ? 'Termes trouvés sur des pages différentes'
+  : `${n} page${n > 1 ? 's' : ''} trouvée${n > 1 ? 's' : ''}`
+
 export default function CarteResultat({ livre, colonnesMeta, filtresActifs, requete, normaliseur }) {
   const auteurs = Array.isArray(livre.auteur) ? livre.auteur.join(', ') : livre.auteur
   const RESERVEES = new Set(['id', 'titre', 'sous_titre', 'auteur', 'manifeste_url'])
@@ -53,9 +58,9 @@ export default function CarteResultat({ livre, colonnesMeta, filtresActifs, requ
           {nbTranches > 0 && (
             <span className="chip chip--actif">
               <span className="material-icons" style={{ fontSize: '13px' }}>history_edu</span>
-              {pages === null ? 'Trouvé dans la transcription'
-                : pages.nb === 0 ? 'Termes trouvés sur des pages différentes'
-                : `${pages.exact ? '' : 'Au moins '}${pages.nb} page${pages.nb > 1 ? 's' : ''} trouvée${pages.nb > 1 ? 's' : ''}`}
+              {livre._nbPages != null ? libellePages(livre._nbPages)
+                : pages === null ? 'Trouvé dans la transcription'
+                : `${pages.exact || pages.nb === 0 ? '' : 'Au moins '}${libellePages(pages.nb)}`}
             </span>
           )}
         </div>

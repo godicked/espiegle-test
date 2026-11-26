@@ -29,12 +29,14 @@ const versLivres = ({ colonnes, lignes }) =>
 export default function MoteurFacettes({ colonnesMeta, equivalences }) {
   const [livres, setLivres] = useState(null)   // null tant que le catalogue n'est pas chargé
   const [erreurCatalogue, setErreurCatalogue] = useState(false)
-  const [recherche, setRecherche] = useState('')
-  const [requete, setRequete] = useState('')   // normalisée, après la pause de frappe
+  const [recherche, setRecherche] = useState('')   // saisie en cours
+  // Saisie validée (Entrée ou bouton « Rechercher ») : la recherche ne part pas à la frappe
+  const [soumise, setSoumise] = useState('')
   const [filtres, setFiltres] = useState({})
   // comptes : tranches trouvées par livre ; exacts : mêmes comptes pour les variantes
   // exactes de la requête (voir l'effet de recherche plein texte)
-  const [pleinTexte, setPleinTexte] = useState({ requete: '', comptes: {}, exacts: null, erreur: false })
+  // pages : pages trouvées par livre (comptées par le worker), null si inconnu
+  const [pleinTexte, setPleinTexte] = useState({ requete: '', comptes: {}, pages: null, exacts: null, erreur: false })
   const [nbAffiches, setNbAffiches] = useState(PAR_TRANCHE)
   // Étape en cours de la recherche plein texte, pour la barre d'attente :
   // { requete, tri: null | { faits, total } } (tri : recherches exactes terminées)
@@ -51,12 +53,11 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
   }, [])
 
   const majFiltres = (key, valeur) => setFiltres(prev => ({ ...prev, [key]: valeur }))
-  const reinitialiser = () => { setRecherche(''); setFiltres({}) }
+  const reinitialiser = () => { setRecherche(''); setSoumise(''); setFiltres({}) }
+  const lancerRecherche = e => { e.preventDefault(); setSoumise(recherche.trim()) }
 
-  useEffect(() => {
-    const t = setTimeout(() => setRequete(normaliserRequete(recherche)), 250)
-    return () => clearTimeout(t)
-  }, [recherche, normaliserRequete])
+  const requete = useMemo(() => normaliserRequete(soumise), [soumise, normaliserRequete])
+  const saisieModifiee = recherche.trim() !== soumise
 
   useEffect(() => setNbAffiches(PAR_TRANCHE), [requete, filtres])
 
@@ -98,7 +99,7 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
       const requetes = [...(termes.length > 1 ? [requete] : []), ...termes]
       let faits = 0
       if (!annule) setEtape({ requete, tri: { faits, total: requetes.length } })
-      const exacte = q => rechercher(requeteExacte(q), options, 0, requete).then(r => {
+      const exacte = q => rechercher(requeteExacte(q), { options, cle: requete }).then(r => {
         if (!annule) setEtape({ requete, tri: { faits: ++faits, total: requetes.length } })
         return comptes(r)
       })
@@ -107,16 +108,16 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
         ? { phrase: resultats[0], parTerme: resultats.slice(1) }
         : { phrase: null, parTerme: resultats }
     }
-    rechercher(requete, { filters: { livre: { any: livresFiltres.map(l => l.id) } } })
+    rechercher(requete, { options: { filters: { livre: { any: livresFiltres.map(l => l.id) } } }, pages: true })
       .then(async large => {
         const trouves = comptes(large)
         const exacts = await compterExacts(trouves)
-        if (!annule) setPleinTexte({ requete, comptes: trouves, exacts, erreur: false })
+        if (!annule) setPleinTexte({ requete, comptes: trouves, pages: large.pages ?? null, exacts, erreur: false })
       })
       .catch(e => {
         if (annule || e.name === 'AbortError') return
         console.error('[recherche]', e)
-        setPleinTexte({ requete, comptes: {}, exacts: null, erreur: true })
+        setPleinTexte({ requete, comptes: {}, pages: null, exacts: null, erreur: true })
       })
     return () => { annule = true }
   }, [requete, livresFiltres])
@@ -129,7 +130,7 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
    *   2. tranches où la phrase exacte apparaît (requête de plusieurs termes) ;
    *   3. nombre de termes trouvés exactement dans la transcription ;
    *   4. tranches contenant les termes exacts ;
-   *   5. tranches trouvées (mots prolongés ou approchés compris).
+   *   5. pages trouvées (mots prolongés ou approchés compris), puis tranches.
    */
   const resultats = useMemo(() => {
     if (!requete) return livresFiltres.map(l => ({ ...l, _nbTranches: 0 }))
@@ -137,6 +138,7 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
     const aJour = pleinTexte.requete === requete
     const comptes = aJour ? pleinTexte.comptes : {}
     const exacts = aJour ? pleinTexte.exacts : null
+    const pages = aJour ? pleinTexte.pages : null
     return livresFiltres
       .map(l => {
         const mots = motsMeta.get(l.id)
@@ -148,6 +150,7 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
           _dansMeta: meta > 0,
           _meta: meta,
           _nbTranches: nbTranches,
+          _nbPages: pages && nbTranches > 0 ? (pages[l.id] ?? 0) : null,
           _nbPhrase: exacts?.phrase?.[l.id] ?? 0,
           _nbTermesExacts: parTerme.filter(n => n > 0).length,
           // Estimation : chaque terme exact est compté à part, pas forcément dans les mêmes tranches
@@ -159,10 +162,11 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
         || (b._nbPhrase - a._nbPhrase)
         || (b._nbTermesExacts - a._nbTermesExacts)
         || (b._nbTranchesExactes - a._nbTranchesExactes)
+        || ((b._nbPages ?? 0) - (a._nbPages ?? 0))
         || (b._nbTranches - a._nbTranches))
   }, [requete, livresFiltres, motsMeta, pleinTexte])
 
-  const ignores = useMemo(() => motsIgnores(recherche), [recherche, motsIgnores])
+  const ignores = useMemo(() => motsIgnores(soumise), [soumise, motsIgnores])
 
   const nbFiltresActifs = Object.values(filtres).filter(v =>
     v !== null && v !== undefined && !(Array.isArray(v) && v.length === 0)
@@ -170,22 +174,30 @@ export default function MoteurFacettes({ colonnesMeta, equivalences }) {
 
   return (
     <div className="moteur">
-      <div className="recherche-barre">
+      <form className="recherche-barre" role="search" onSubmit={lancerRecherche}>
         <span className="material-icons recherche-icone">search</span>
         <input
           className="recherche-input"
-          type="text"
+          type="search"
+          enterKeyHint="search"
+          aria-label="Rechercher dans le titre ou la transcription"
           placeholder="Rechercher dans le titre ou la transcription (phrase exacte entre guillemets)"
           value={recherche}
           onChange={e => setRecherche(e.target.value)}
           autoFocus
         />
-        {(recherche || nbFiltresActifs > 0) && (
-          <button className="recherche-reset" onClick={reinitialiser} title="Réinitialiser">
+        {(recherche || soumise || nbFiltresActifs > 0) && (
+          <button type="button" className="recherche-reset" onClick={reinitialiser} title="Réinitialiser">
             <span className="material-icons">close</span>
           </button>
         )}
-      </div>
+        <button type="submit" className={`recherche-lancer${saisieModifiee ? ' recherche-lancer--modifiee' : ''}`}>
+          Rechercher
+        </button>
+      </form>
+      {saisieModifiee && soumise && (
+        <p className="recherche-indice">Résultats pour « {soumise} » : appuyez sur Entrée pour lancer la nouvelle recherche.</p>
+      )}
 
       <div className="moteur-corps">
         <aside className="facettes-panneau carte">

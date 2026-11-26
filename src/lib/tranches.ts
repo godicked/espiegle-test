@@ -13,6 +13,9 @@ export const PAGES_PAR_TRANCHE = 20
 /** Sépare les pages d'une tranche dans les meta de l'index de recherche (n, texte). */
 export const SEPARATEUR_PAGES = '\u001f'
 
+/** Table des longueurs de pages par tranche, dans le dossier de l'index (voir indexRecherche.ts). */
+export const TRANCHES_PAGES = 'tranches-pages.json'
+
 export const nbTranches = (nbPages: number) => Math.ceil(nbPages / PAGES_PAR_TRANCHE)
 
 /**

@@ -1,7 +1,7 @@
 /**
  * exportCsv.js — téléchargement des résultats de recherche au format CSV.
- * Une ligne par livre : métadonnées, nombre de tranches de 20 pages où la requête a été
- * trouvée (le nombre exact de pages n'est connu qu'en chargeant les extraits) et lien.
+ * Une ligne par livre : métadonnées, nombre de pages et de tranches de 20 pages où la
+ * requête a été trouvée (pages vide si inconnu) et lien.
  * La transcription n'est pas incluse (téléchargeable en XML depuis chaque page livre).
  */
 import { url } from './url'
@@ -16,11 +16,12 @@ export function telechargerResultats(resultats, colonnesMeta) {
 
   const RESERVEES = new Set(['id', 'titre', 'sous_titre', 'auteur', 'manifeste_url'])
   const colonnesExtra = colonnesMeta.filter(m => !RESERVEES.has(m.key))
-  const entetes = ['id', 'titre', 'sous_titre', 'auteur', ...colonnesExtra.map(m => m.key), 'tranches_20_pages_trouvees', 'lien']
+  const entetes = ['id', 'titre', 'sous_titre', 'auteur', ...colonnesExtra.map(m => m.key), 'pages_trouvees', 'tranches_20_pages_trouvees', 'lien']
 
   const lignes = [
     entetes.join(','),
     ...resultats.map(livre => entetes.map(col => {
+      if (col === 'pages_trouvees') return livre._nbPages ?? ''
       if (col === 'tranches_20_pages_trouvees') return livre._nbTranches ?? 0
       if (col === 'lien') return escapeCsv(new URL(url(`/livres/${livre.slug}/`), location.origin).href)
       if (col === 'auteur') return escapeCsv(Array.isArray(livre.auteur) ? livre.auteur.join('; ') : (livre.auteur ?? ''))

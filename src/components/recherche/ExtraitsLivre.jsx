@@ -18,7 +18,8 @@ const TRANCHES_PAR_CARTE = 3
  * onPages({ nb, exact }) : pages trouvées dans les tranches chargées ; exact si
  * toutes les tranches trouvées du livre (nbTranches) l'ont été ; partiel si aucune
  * page ne réunit tous les termes : on montre alors des pages qui en contiennent
- * une partie, plutôt qu'une carte vide.
+ * une partie, plutôt qu'une carte vide. Sert de repli quand le nombre exact de
+ * pages (livre._nbPages, compté par le worker) est inconnu.
  */
 export default function ExtraitsLivre({ livreId, slug, requete, normaliseur, nbTranches, onPages, max = 3 }) {
   const [extraits, setExtraits] = useState(null)
@@ -28,7 +29,11 @@ export default function ExtraitsLivre({ livreId, slug, requete, normaliseur, nbT
     let annule = false
     setExtraits(null)
     setProgression(null)
-    rechercher(requete, { filters: { livre: livreId } }, TRANCHES_PAR_CARTE, requete, p => { if (!annule) setProgression(p) })
+    rechercher(requete, {
+      options: { filters: { livre: livreId } },
+      nbDonnees: TRANCHES_PAR_CARTE,
+      progression: p => { if (!annule) setProgression(p) },
+    })
       .then(({ donnees }) => {
         if (annule) return
         // Toutes les pages qui ont au moins un terme ; complètes : qualiteMin > 0 (tous les termes)

@@ -2,10 +2,15 @@
    barre de recherche, panneau de facettes, liste de résultats. */
 
 .moteur { padding: 24px 0; }
-.recherche-barre { display: flex; align-items: center; background: white; border-radius: 28px; box-shadow: 0 2px 8px rgba(0,0,0,.15); padding: 4px 16px; margin-bottom: 24px; gap: 8px; }
+.recherche-barre { display: flex; align-items: center; background: white; border-radius: 28px; box-shadow: 0 2px 8px rgba(0,0,0,.15); padding: 4px 6px 4px 16px; margin-bottom: 24px; gap: 8px; }
 .recherche-icone { color: #757575; }
 .recherche-input { flex: 1; border: none; outline: none; font-family: var(--font-corps); font-size: 1rem; padding: 10px 0; color: var(--md-on-surface); }
 .recherche-reset { background: none; border: none; cursor: pointer; color: #757575; display: flex; align-items: center; }
+.recherche-input::-webkit-search-cancel-button { display: none; }   /* bouton de réinitialisation dédié */
+.recherche-lancer { border: 1px solid var(--md-primary); background: none; color: var(--md-primary); border-radius: 20px; padding: 6px 16px; font-family: var(--font-corps); font-size: 0.875rem; cursor: pointer; white-space: nowrap; transition: background 180ms, color 180ms; }
+.recherche-lancer:hover, .recherche-lancer--modifiee { background: var(--md-primary); color: var(--md-on-primary); }
+.recherche-lancer:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+.recherche-indice { margin: -16px 0 20px 16px; font-size: 0.8125rem; color: var(--md-on-surface-medium); }
 .moteur-corps { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
 @media (max-width: 768px) { .moteur-corps { grid-template-columns: 1fr; } }
 .facettes-panneau { padding: 16px; }

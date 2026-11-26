@@ -26,7 +26,7 @@ function demarrerWorker() {
     if (data.progression) { attente.progression?.(data.progression); return }
     enCours.delete(data.id)
     if (data.erreur) attente.rejeter(new Error(data.erreur))
-    else attente.resoudre({ total: data.total, filters: data.filters, donnees: data.donnees })
+    else attente.resoudre({ total: data.total, filters: data.filters, donnees: data.donnees, pages: data.pages })
   }
   worker.onerror = e => {
     for (const attente of enCours.values()) attente.rejeter(new Error(e.message || 'worker Pagefind'))
@@ -54,21 +54,23 @@ function abandonnerSauf(requete) {
 
 /**
  * Recherche Pagefind, sans ses correspondances de repli (vérifiées dans le worker).
- * Retourne { total, filters, donnees } : nombre de pages trouvées, comptes par
- * filtre, et les `nbDonnees` premiers fragments (content, locations, meta…).
- * `cle` : les recherches de même clé ne s'interrompent pas entre elles (par
- * défaut la requête ; la variante exacte d'une requête prend la clé de celle-ci).
- * `progression({ faits, total })` : appelée une fois le calcul terminé, puis à
- * chaque fragment téléchargé (seulement si nbDonnees > 0).
+ * Retourne { total, filters, donnees, pages } : nombre de tranches trouvées,
+ * comptes par filtre, les `nbDonnees` premiers fragments (content, locations,
+ * meta…) et, si `pages`, le nombre de pages trouvées par livre (null si inconnu).
+ *   options     : options de recherche Pagefind (filters…) ;
+ *   cle         : les recherches de même clé ne s'interrompent pas entre elles (par
+ *                 défaut la requête ; la variante exacte d'une requête prend la clé de celle-ci) ;
+ *   progression : ({ faits, total }) => …, appelée une fois le calcul terminé puis
+ *                 à chaque fragment téléchargé (seulement si nbDonnees > 0).
  */
-export function rechercher(requete, options = {}, nbDonnees = 0, cle = requete, progression = null) {
+export function rechercher(requete, { options = {}, nbDonnees = 0, cle = requete, progression = null, pages = false } = {}) {
   return new Promise((resoudre, rejeter) => {
     const attente = { requete: cle, resoudre, rejeter, progression }
     attente.relancer = () => {
       if (!worker) demarrerWorker()
       const id = prochainId++
       enCours.set(id, attente)
-      worker.postMessage({ id, base: url('').replace(/\/+$/, ''), requete, options, nbDonnees })
+      worker.postMessage({ id, base: url('').replace(/\/+$/, ''), requete, options, nbDonnees, pages })
     }
     if (worker) abandonnerSauf(cle)
     attente.relancer()

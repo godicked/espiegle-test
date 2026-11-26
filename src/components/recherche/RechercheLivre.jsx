@@ -36,8 +36,11 @@ export default function RechercheLivre({ livreId, equivalences }) {
       try {
         // Pages les plus pertinentes d'abord (phrase exacte, mots exacts, puis
         // prolongés ou approchés : comparerPertinence), à égalité dans l'ordre du livre
-        const { donnees } = await rechercher(requete, { filters: { livre: livreId } }, MAX_TRANCHES, requete,
-          p => { if (!annule) setProgression({ requete, ...p }) })
+        const { donnees } = await rechercher(requete, {
+          options: { filters: { livre: livreId } },
+          nbDonnees: MAX_TRANCHES,
+          progression: p => { if (!annule) setProgression({ requete, ...p }) },
+        })
         const pages = donnees.flatMap(d => extraitsParPage(d, requete, normaliseur))
           .sort((a, b) => comparerPertinence(a, b) || (a.page - b.page))
         if (!annule) setEtat({ requete, total: pages.length, extraits: pages.slice(0, MAX_EXTRAITS), erreur: false })
